@@ -9,7 +9,7 @@ object ShownItemEvent:
   private final var handlerList: HandlerList = HandlerList()
   def getHandlerList: HandlerList = handlerList
 
-class ShownItemEvent(holder: Entity & InventoryHolder, item: ItemStack, message: Component)
+class ShownItemEvent(private val holder: Entity & InventoryHolder, private val item: ItemStack, private val message: Component)
   extends Event, Cancellable:
   private var cancelled: Boolean = false
   private var mutMessage = message

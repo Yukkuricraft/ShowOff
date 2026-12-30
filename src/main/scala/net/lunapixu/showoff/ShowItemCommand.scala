@@ -20,6 +20,8 @@ import net.kyori.adventure.text.format.*
 import net.kyori.adventure.text.minimessage.*
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import net.lunapixu.lunecore.utils.StringUtils
+import net.lunapixu.lunecore.LuneCommandContext
 import org.bukkit.{Bukkit, Nameable}
 import org.bukkit.command.CommandSender
 import org.bukkit.configuration.file.FileConfiguration
@@ -28,37 +30,18 @@ import org.bukkit.entity.{Entity, Player}
 import org.bukkit.inventory.{Inventory, InventoryHolder, ItemFlag, ItemStack}
 import scala.jdk.CollectionConverters.*
 
-private def stripStrTokens(string: String): String =
-  val tokenRegex = "[&§][\\da-fk-or]" // hehe da fkor :)
-  val stripPattern = Pattern.compile(tokenRegex, Pattern.CASE_INSENSITIVE)
-  stripPattern.matcher(string).replaceAll("")
-
 class ShowItemContext(ctx: CommandContext[CommandSourceStack], slot: Option[Int])(using
   config: FileConfiguration,
   configPath: String
-):
-  val sender: CommandSender = ctx.getSource.getSender
-  val senderAsPlayer: Option[Player] = sender match
-    case player: Player => Some(player)
-    case _              => None
-  lazy val senderName: Component = getSenderName(sender)
-  lazy val plainSenderName: String = getPlainName(senderName)
-
-  val executor: Entity = ctx.getSource.getExecutor
+) extends LuneCommandContext(ctx):
   // Currently unused outside of the item getter as non-player targets are out of scope for plugin rn
   val executorAsHolder: Option[Entity & InventoryHolder] = executor match
     case holder: InventoryHolder => Some(holder)
     case _                       => None
-  val executorAsPlayer: Option[Player] = executor match
-    case player: Player => Some(player)
-    case _              => None
-  lazy val executorName: Component = getSenderName(executor)
-  lazy val plainExecutorName: String = getPlainName(executorName)
 
   lazy val item: Option[ItemStack] = executorAsHolder.flatMap { holder => getItem(holder, slot) }
-  lazy val pluralItems: Boolean = item match
-    case Some(i) => i.getAmount > 1 || config.getBoolean(s"${configPath}.always-use-plural")
-    case None    => false
+  lazy val pluralItems: Boolean = item
+    .exists { _.getAmount > 1 || config.getBoolean(s"${configPath}.always-use-plural") }
   lazy val originalItemName: Option[Component] = item.flatMap { i => Some(getOriginalItemName(i)) }
   lazy val itemNameChanged: Boolean = (item, originalItemName) match
     case (Some(i), Some(originalName)) =>
@@ -66,22 +49,7 @@ class ShowItemContext(ctx: CommandContext[CommandSourceStack], slot: Option[Int]
       mm.serialize(i.effectiveName) != mm.serialize(originalName)
     case _ => false
 
-  lazy val isSelfSent: Boolean = (executorAsPlayer, senderAsPlayer) match
-    case (Some(executorPlayer), Some(senderPlayer)) => senderPlayer.getUniqueId ==
-        executorPlayer.getUniqueId
-    case _ => false
-
   val discordPluginAvailable: Boolean = Bukkit.getPluginManager.isPluginEnabled("DiscordSRV")
-
-  private def getSenderName(sender: CommandSender): Component = sender match
-    case p: Player => p.displayName.hoverEvent(p.asHoverEvent)
-        .clickEvent(ClickEvent.suggestCommand(s"/tell ${p.getName} "))
-    case e: Entity => Option(e.customName).getOrElse(e.name).hoverEvent(e.asHoverEvent)
-    case s: Any    => s.name
-
-  private def getPlainName(name: Component): String =
-    val plainText = PlainTextComponentSerializer.plainText
-    stripStrTokens(plainText.serialize(name))
 
   private def getItem(holder: Entity & InventoryHolder, slot: Option[Int]): Option[ItemStack] =
     val stack = (holder, slot) match
@@ -155,10 +123,10 @@ class ShowItemCommand(plugin: ShowOff):
   private def createPlainItemName(context: ShowItemContext, useOriginalName: Boolean): String =
     val plainText = PlainTextComponentSerializer.plainText
     val itemName = context.item match
-      case Some(item) => stripStrTokens(plainText.serialize(item.effectiveName))
+      case Some(item) => StringUtils.stripLegacyTokens(plainText.serialize(item.effectiveName))
       case None       => "ERR: No Item Found!"
     val originalName = context.originalItemName match
-      case Some(name) => stripStrTokens(plainText.serialize(name))
+      case Some(name) => StringUtils.stripLegacyTokens(plainText.serialize(name))
       case None       => "ERR: No Name Found!"
 
     itemName + (useOriginalName && context.itemNameChanged).match
@@ -281,7 +249,7 @@ class ShowItemCommand(plugin: ShowOff):
           Placeholder.unparsed("item", itemName),
           Placeholder.unparsed("quantity", quantity)
         )
-        val plainMessage = stripStrTokens(plainText.serialize(message))
+        val plainMessage = StringUtils.stripLegacyTokens(plainText.serialize(message))
 
         config.getBoolean(s"${configPath}.use-embedded-message") match
           case true  => embedMessage(discordChannel, player, item, plainMessage)
@@ -322,7 +290,8 @@ class ShowItemCommand(plugin: ShowOff):
       yield
         val plainText = PlainTextComponentSerializer.plainText
         "### *Enchants:*" + enchants.foldLeft("") { (acc, curr) =>
-          acc + s"\n● ${stripStrTokens(plainText.serialize(curr._1.displayName(curr._2)))}"
+          acc + s"\n● ${StringUtils
+              .stripLegacyTokens(plainText.serialize(curr._1.displayName(curr._2)))}"
         } + "\n"
     enchantList.getOrElse("")
 
@@ -334,7 +303,8 @@ class ShowItemCommand(plugin: ShowOff):
     val plainText = PlainTextComponentSerializer.plainText
     val truncLore = lore.take(config.getInt(s"${configPath}.max-lore-lines", 6))
     val loreList = truncLore.foldLeft("") { (acc, curr) =>
-      acc + DiscordUtil.escapeMarkdown(s"\n${stripStrTokens(plainText.serialize(curr))}")
+      acc +
+        DiscordUtil.escapeMarkdown(s"\n${StringUtils.stripLegacyTokens(plainText.serialize(curr))}")
     }
 
     "### *Lore:*" + loreList + (truncLore.size < lore.size).match
@@ -375,7 +345,12 @@ class ShowItemCommand(plugin: ShowOff):
       color.getRGB,
       Thumbnail(itemThumb, itemThumb, thumbSize, thumbSize),
       null,
-      AuthorInfo(stripStrTokens(player.getDisplayName), "", playerHeadUrl, playerHeadUrl),
+      AuthorInfo(
+        StringUtils.stripLegacyTokens(player.getDisplayName),
+        "",
+        playerHeadUrl,
+        playerHeadUrl
+      ),
       null,
       null,
       null,

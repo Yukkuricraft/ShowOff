@@ -1,14 +1,17 @@
 name: ShowOff
-version: '0.5.2-SNAPSHOT'
+version: '0.6.0-SNAPSHOT'
 main: net.lunapixu.showoff.ShowOff
 description: Show off your items to your friends!
 author: 'Luna Pixu'
 website: 'https://github.com/Yukkuricraft/ShowOff'
 api-version: '1.21.4'
-loader: net.lunapixu.showoff.ScalaLoader
 
 dependencies:
     server:
+        LuneCore:
+            load: BEFORE
+            required: true
+            join-classpath: true
         DiscordSRV:
             load: BEFORE
             required: false
